@@ -61,12 +61,12 @@ const Nft = () => {
     functionName: 'name',
   })
 
-  const {data:balanceOfAsh} = useReadContract({
+  const { data: balanceOfAsh } = useReadContract({
     abi,
     address: deployedaddr,
     functionName: 'balanceOf',
     args: [connectedaddress.address],
-    watch:isLoading
+    watch: isLoading
   })
 
   // console.log(balanceOfAsh.data)
@@ -78,8 +78,50 @@ const Nft = () => {
     args: [connectedaddress.address]
 
   })
+  const { data: allUserNFTs } = useReadContract({
+    abi: nftABI,
+    address: nftAddress,
+    functionName: 'getAllURIs',
+    account: connectedaddress.address
 
-  console.log()
+  })
+
+  const getURIS = async () => {
+
+    const allTokenURIs = await readContract(config, {
+      abi: nftABI,
+      address: nftAddress,
+      functionName: 'getAllURIs',
+      account: connectedaddress.address
+
+    })
+
+    let theData = []
+
+    await allTokenURIs.map(async (e, i) => {
+      const response = await fetch(
+        `https://ipfs.io/ipfs/${e.slice(7)}`,
+        {
+          headers: {
+            // Authorization: "Bearer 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",
+            "Content-Type": "application/json",
+          },
+          method: "GET",
+          // body: JSON.stringify({ "inputs": `${Math.ceil(Math.random() * 10000)} random colourful zombie bored ape yacht club nft` }),
+        }
+      );
+      const result = await response.json();
+      theData.push(result)
+    })
+
+    console.log('NEW DATA',theData);
+    
+    
+
+    setallNFTs(theData)
+  }
+
+  console.log('ALL URIS', allUserNFTs)
 
 
   // console.log(getNFTsBalance.data.toString());
@@ -180,14 +222,15 @@ const Nft = () => {
 
 
   useEffect(() => {
-    if (getNFTsBalance.data && allNFTs.length == 0) {
-      getAllURIs()
+    if (connectedaddress.address) {
+      // getAllURIs()
+      getURIS()
     };
     // approveAsh()
 
 
     // refetchToken()
-  }, [getNFTsBalance]);
+  }, [connectedaddress]);
 
 
 
@@ -356,7 +399,7 @@ const Nft = () => {
 
 
 
-  
+
 
 
   console.clear()
@@ -367,31 +410,32 @@ const Nft = () => {
       <div className="container">
         {/* {allowancesSuccess && <h1 className="text-center">{formatEther(allowances)}</h1>} */}
         <div className="d-flex justify-content-center flex-column">
-          {!connectedaddress.address&&<div>
-          <p className="text-center">Connect Your Wallet</p>
+          {!connectedaddress.address && <div>
+            <p className="text-center">Connect Your Wallet</p>
           </div>}
           {allowancesSuccess && <div className='d-flex justify-content-center'>
 
-            <button disabled={formatEther(balanceOfAsh)>=100?allowances<100?false:true:true} onClick={() => approveAsh()} className={`btn btn-${formatEther(balanceOfAsh)>=100?allowances<100?"primary":"success":"secondary"} mx-2`}>{formatEther(balanceOfAsh)>=100?"APPROVE":"100 $ASH REQUIRED"}</button>
-            <button disabled={allowances<100?true:false} onClick={() => generateNFTImage()} className="btn btn-primary">MINT</button>
+            <button disabled={formatEther(balanceOfAsh) >= 100 ? allowances < 100 ? false : true : true} onClick={() => approveAsh()} className={`btn btn-${formatEther(balanceOfAsh) >= 100 ? allowances < 100 ? "primary" : "success" : "secondary"} mx-2`}>{formatEther(balanceOfAsh) >= 100 ? "APPROVE" : "100 $ASH REQUIRED"}</button>
+            <button disabled={allowances < 100 ? true : false} onClick={() => generateNFTImage()} className="btn btn-primary">MINT</button>
 
 
           </div>}
-          {Number(getNFTsBalance.data)==0&&<div>
-          <p className="text-center">You Currently Own 0 NFTs</p>
+          {Number(getNFTsBalance.data) == 0 && <div>
+            <p className="text-center">You Currently Own 0 NFTs</p>
           </div>}
           {loader && <div className="d-flex justify-content-center py-3">
             <div class="spinner-border" role="status">
               <span class="visually-hidden">Loading...</span>
             </div>
           </div>}
-          
-          {allowancesSuccess &&Number(getNFTsBalance.data)>0&&allNFTs.length==0&&<div className="d-flex justify-content-center py-3">
+
+          {allowancesSuccess && Number(getNFTsBalance.data) > 0 && allNFTs.length == 0 && <div className="d-flex justify-content-center py-3">
             <div class="spinner-border" role="status">
               <span class="visually-hidden">Loading...</span>
             </div>
           </div>}
-         <div className="row my-4">
+          
+          <div className="row my-4">
 
             {allNFTs.map((e) => {
               return <div className='col-6 col-md-4'><div class="card border-0 my-3" >
@@ -406,6 +450,7 @@ const Nft = () => {
               </div>
               </div>
             })}
+           
             {generatedImage && <div className='col-6 col-md-4'><div class="card border-0 my-3" >
               <img src={generatedImage} class="card-img-top rounded-4" alt="..." />
               {/* <div class="card-body">
