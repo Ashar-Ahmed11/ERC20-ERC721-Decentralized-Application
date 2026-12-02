@@ -87,31 +87,24 @@ const Nft = () => {
     args: [connectedaddress.address]
 
   })
-  const { data: allUserNFTs } = useReadContract({
+  const { data: allUserNFTs, isLoading: loadingURIs, isError: uriReadError } = useReadContract({
     abi: nftABI,
     address: nftAddress,
     functionName: 'getAllURIs',
-    account: connectedaddress.address
+    account: connectedaddress.address,
+    query: { enabled: Boolean(connectedaddress.address) }
 
   })
 
-  const getURIS = async (onMetadata) => {
-
-    const allTokenURIs = await readContract(config, {
-      abi: nftABI,
-      address: nftAddress,
-      functionName: 'getAllURIs',
-      account: connectedaddress.address
-
-    })
-
+  const getURIS = async (allTokenURIs, onMetadata) => {
     const results = await Promise.allSettled(allTokenURIs.map(async (uri) => {
       const path = uri.startsWith('ipfs://') ? uri.slice(7).replace(/^ipfs\//, '') : null
       const urls = path
         ? [`https://gateway.pinata.cloud/ipfs/${path}`, `https://ipfs.io/ipfs/${path}`]
         : [uri]
 
-      for (const url of urls) {
+      for (const [attempt, url] of [...urls, ...urls].entries()) {
+        if (attempt === urls.length) await new Promise((resolve) => setTimeout(resolve, 1000))
         const controller = new AbortController()
         const timeout = setTimeout(() => controller.abort(), 10000)
         try {
@@ -140,6 +133,7 @@ const Nft = () => {
   const [allNFTs, setallNFTs] = useState([])
   const [loadingNFTs, setLoadingNFTs] = useState(false)
   const [nftLoadError, setNftLoadError] = useState('')
+  const [metadataAttempt, setMetadataAttempt] = useState(0)
 
 
   // Usage
@@ -238,9 +232,9 @@ const Nft = () => {
     let active = true
     setallNFTs([])
     setNftLoadError('')
-    if (connectedaddress.address) {
+    if (connectedaddress.address && allUserNFTs) {
       setLoadingNFTs(true)
-      getURIS((metadata) => {
+      getURIS(allUserNFTs, (metadata) => {
         if (active) setallNFTs((current) => [...current, metadata])
       }).then((failedCount) => {
         if (active && failedCount) setNftLoadError(`${failedCount} NFT metadata item(s) could not be loaded.`)
@@ -254,7 +248,7 @@ const Nft = () => {
       setLoadingNFTs(false)
     }
     return () => { active = false }
-  }, [connectedaddress.address]);
+  }, [connectedaddress.address, allUserNFTs, metadataAttempt]);
 
 
 
@@ -453,12 +447,16 @@ const Nft = () => {
             </div>
           </div>}
 
-          {loadingNFTs && <div className="d-flex justify-content-center py-3">
+          {(loadingNFTs || (connectedaddress.address && loadingURIs)) && <div className="d-flex justify-content-center py-3">
             <div class="spinner-border" role="status">
               <span class="visually-hidden">Loading...</span>
             </div>
           </div>}
-          {nftLoadError && <p className="text-center" role="alert">{nftLoadError}</p>}
+          {nftLoadError && <div className="text-center" role="alert">
+            <p>{nftLoadError}</p>
+            <button className="btn btn-outline-primary" onClick={() => setMetadataAttempt((attempt) => attempt + 1)}>Retry</button>
+          </div>}
+          {uriReadError && !allUserNFTs && <p className="text-center" role="alert">Could not load NFT URIs. Please try again later.</p>}
           
           <div className="row my-4">
 
