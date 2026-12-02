@@ -7,6 +7,15 @@ import { useState, useEffect } from 'react'
 import { readContract } from 'wagmi/actions'
 import { formatEther, parseEther } from 'viem'
 import { getNextKeyDef } from '@testing-library/user-event/dist/keyboard/getNextKeyDef'
+
+const imageUrl = (url) => {
+  if (!url) return ''
+  if (url.startsWith('ipfs://')) {
+    return `https://gateway.pinata.cloud/ipfs/${url.slice(7).replace(/^ipfs\//, '')}`
+  }
+  return url.replace(/^https?:\/\/ipfs\.io\/ipfs\//, 'https://gateway.pinata.cloud/ipfs/')
+}
+
 const Nft = () => {
 
 
@@ -86,7 +95,7 @@ const Nft = () => {
 
   })
 
-  const getURIS = async () => {
+  const getURIS = async (onMetadata) => {
 
     const allTokenURIs = await readContract(config, {
       abi: nftABI,
@@ -96,29 +105,31 @@ const Nft = () => {
 
     })
 
-    let theData = []
+    const results = await Promise.allSettled(allTokenURIs.map(async (uri) => {
+      const path = uri.startsWith('ipfs://') ? uri.slice(7).replace(/^ipfs\//, '') : null
+      const urls = path
+        ? [`https://gateway.pinata.cloud/ipfs/${path}`, `https://ipfs.io/ipfs/${path}`]
+        : [uri]
 
-    await allTokenURIs.map(async (e, i) => {
-      const response = await fetch(
-        `https://ipfs.io/ipfs/${e.slice(7)}`,
-        {
-          headers: {
-            // Authorization: "Bearer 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",
-            "Content-Type": "application/json",
-          },
-          method: "GET",
-          // body: JSON.stringify({ "inputs": `${Math.ceil(Math.random() * 10000)} random colourful zombie bored ape yacht club nft` }),
+      for (const url of urls) {
+        const controller = new AbortController()
+        const timeout = setTimeout(() => controller.abort(), 10000)
+        try {
+          const response = await fetch(url, { signal: controller.signal })
+          if (!response.ok) throw new Error(`HTTP ${response.status}`)
+          const metadata = await response.json()
+          onMetadata(metadata)
+          return metadata
+        } catch (error) {
+          console.warn(`Failed to load NFT metadata from ${url}:`, error)
+        } finally {
+          clearTimeout(timeout)
         }
-      );
-      const result = await response.json();
-      theData.push(result)
-    })
+      }
+      throw new Error(`Unable to load NFT metadata: ${uri}`)
+    }))
 
-    console.log('NEW DATA',theData);
-    
-    
-
-    setallNFTs(theData)
+    return results.filter((result) => result.status === 'rejected').length
   }
 
   console.log('ALL URIS', allUserNFTs)
@@ -127,6 +138,8 @@ const Nft = () => {
   // console.log(getNFTsBalance.data.toString());
 
   const [allNFTs, setallNFTs] = useState([])
+  const [loadingNFTs, setLoadingNFTs] = useState(false)
+  const [nftLoadError, setNftLoadError] = useState('')
 
 
   // Usage
@@ -222,15 +235,26 @@ const Nft = () => {
 
 
   useEffect(() => {
+    let active = true
+    setallNFTs([])
+    setNftLoadError('')
     if (connectedaddress.address) {
-      // getAllURIs()
-      getURIS()
-    };
-    // approveAsh()
-
-
-    // refetchToken()
-  }, [connectedaddress]);
+      setLoadingNFTs(true)
+      getURIS((metadata) => {
+        if (active) setallNFTs((current) => [...current, metadata])
+      }).then((failedCount) => {
+        if (active && failedCount) setNftLoadError(`${failedCount} NFT metadata item(s) could not be loaded.`)
+      }).catch((error) => {
+        console.error('Failed to load NFT URIs:', error)
+        if (active) setNftLoadError('Could not load NFT metadata. Please try again later.')
+      }).finally(() => {
+        if (active) setLoadingNFTs(false)
+      })
+    } else {
+      setLoadingNFTs(false)
+    }
+    return () => { active = false }
+  }, [connectedaddress.address]);
 
 
 
@@ -379,7 +403,7 @@ const Nft = () => {
           description: "nft made by Ashar",
           external_url: "https://metatech-official.co/",
           type: "object",
-          image: `https://ipfs.io/ipfs/${ipfshash}`,
+          image: `ipfs://${ipfshash}`,
           name: `NFT ${Math.ceil(Math.random() * 10000)}`,
           attributes: []
 
@@ -402,7 +426,7 @@ const Nft = () => {
 
 
 
-  console.clear()
+  // console.clear()
 
   return (
     <div>
@@ -429,17 +453,18 @@ const Nft = () => {
             </div>
           </div>}
 
-          {allowancesSuccess && Number(getNFTsBalance.data) > 0 && allNFTs.length == 0 && <div className="d-flex justify-content-center py-3">
+          {loadingNFTs && <div className="d-flex justify-content-center py-3">
             <div class="spinner-border" role="status">
               <span class="visually-hidden">Loading...</span>
             </div>
           </div>}
+          {nftLoadError && <p className="text-center" role="alert">{nftLoadError}</p>}
           
           <div className="row my-4">
 
             {allNFTs.map((e) => {
               return <div className='col-6 col-md-4'><div class="card border-0 my-3" >
-                <img src={e.image} class="card-img-top rounded-4" alt="..." />
+                <img src={imageUrl(e.image)} className="card-img-top rounded-4" alt={e.name || 'NFT'} />
                 <h5 class="card-title my-2">{e.name}</h5>
 
                 {/* <div class="card-body">
